@@ -1,0 +1,57 @@
+{
+  "_doc": "Allowlist for scripts/publish_showcase.py. Only files matched by 'include' are published; personal folders (memory/, tasks/, notes/ except the system map, job applications, logs) are never listed. Private replace/forbid rules live in showcase/private.json, which is not published.",
+  "repo_dir": "~/Library/Application Support/assistant-showcase/repo",
+  "remote": "https://github.com/zenthiccc/personal-ai-ops.git",
+  "sources": [
+    {
+      "from": "~/Desktop/assistant",
+      "to": "",
+      "include": [
+        "AGENTS.md", ".gitignore", ".claude/settings.json", ".agents/hooks.json",
+        ".agents/skills/*/SKILL.md", "scripts/*.py", "scripts/hooks/*.py", "scripts/viewer_assets/*",
+        "notes/system-map.html", "showcase/showcase.json"
+      ],
+      "exclude": [
+        ".agents/skills/work-privacy-check", ".agents/skills/apply", ".agents/skills/send-applications",
+        ".agents/skills/employer-reply", ".agents/skills/add-project-source", ".agents/skills/sync-projects",
+        "scripts/profile_schema.py"
+      ]
+    },
+    {
+      "from": "~/Desktop/assistant/.github/workflows",
+      "to": "examples/github-actions",
+      "include": ["backup-watchdog.yml"]
+    },
+    {
+      "from": "~/Desktop/centralized_projects",
+      "to": "job-hunt",
+      "include": ["AGENTS.md", "README.md", "scout.json", "scripts/*.py", "scripts/prompts/*", "skills/*/SKILL.md"]
+    },
+    {
+      "from": "~/Library/LaunchAgents",
+      "to": "launchd",
+      "include": ["com.example.*.plist"]
+    },
+    {
+      "from": "~/Desktop/assistant/showcase/public",
+      "to": "",
+      "include": ["*"]
+    }
+  ],
+  "always_exclude": ["*__pycache__*", "*.pyc", "*.DS_Store", "*.mirrored-from", "*.log", ".env*"],
+  "replace": [
+    ["\\bGM job\\b", "day job"],
+    ["\\bGM work\\b", "work"],
+    ["\\bGM repo\\b", "employer repo"],
+    ["\\bGM data\\b", "work data"],
+    ["\\bGM\\b", "employer"]
+  ],
+  "forbid_patterns": [
+    "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+    "\\b100\\.(?:6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\.\\d{1,3}\\.\\d{1,3}\\b",
+    "[a-z0-9-]+\\.tail[0-9a-f]{4,}\\.ts\\.net",
+    "(?:\\+63|\\b0)9\\d{2}[ -]?\\d{3}[ -]?\\d{4}\\b",
+    "\\bGM\\b"
+  ],
+  "allow_patterns": ["^noreply@", "@example\\.(com|org)$", "@anthropic\\.com$", "^git@github\\.com$"]
+}

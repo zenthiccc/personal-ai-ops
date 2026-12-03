@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Comment</key>
+	<string>Weekly (Sat 10:00, or on wake if asleep) review: stale tasks, job health, job-hunt numbers → assistant/notes/weekly/</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>com.example.weekly-review</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/you/Library/Application Support/job-notify/bin/python3 - Weekly Review</string>
+		<string>/Users/you/Desktop/assistant/scripts/run_job.py</string>
+		<string>--name</string>
+		<string>Weekly review</string>
+		<string>--open</string>
+		<string>/Users/you/Desktop/assistant/notes/weekly/LATEST.md</string>
+		<string>--log</string>
+		<string>/Users/you/Library/Logs/weekly-review.log</string>
+		<string>--</string>
+		<string>/opt/homebrew/opt/python@3.13/libexec/bin/python3</string>
+		<string>/Users/you/Desktop/assistant/scripts/weekly_review.py</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Users/you/Library/Logs/weekly-review.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/you/Library/Logs/weekly-review.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>10</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+		<key>Weekday</key>
+		<integer>6</integer>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>/Users/you/Desktop/assistant</string>
+</dict>
+</plist>

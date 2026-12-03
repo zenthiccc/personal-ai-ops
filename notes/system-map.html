@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Assistant System Map</title>
+<!-- Plain, self-contained HTML: no external fonts, scripts or services. Open the file directly on the Mac,
+     or on the phone through job_viewer.py (Tailscale) at /<token>/map. Edit it with any AI tool or by hand. -->
+<style>
+/* Layout: one reading column; each system part is a section with its own schematic, then reference tables. */
+:root {
+  --bg: #f4f7f6; --panel: #ffffff; --fg: #16201e; --muted: #586966; --line: #c6d3d0;
+  --accent: #0a7366; --accent-soft: #dcefeb; --warn: #a05a00;
+  --display: "Avenir Next Condensed", "Arial Narrow", system-ui, sans-serif;
+  --body: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e1413; --panel: #151d1c; --fg: #e2ebe9; --muted: #92a4a0; --line: #2c3a38;
+  --accent: #5cc4b4; --accent-soft: #17302c; --warn: #e0a04a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0e1413; --panel: #151d1c; --fg: #e2ebe9; --muted: #92a4a0; --line: #2c3a38;
+  --accent: #5cc4b4; --accent-soft: #17302c; --warn: #e0a04a; color-scheme: dark }
+
+html, body { margin: 0; }
+:root { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+body { -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header { display: grid; gap: 6px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font: 600 clamp(28px, 5vw, 40px)/1.1 var(--display); margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+h2 { font: 600 22px/1.2 var(--display); margin: 0; text-wrap: balance; }
+h3 { font: 600 15px/1.3 var(--body); margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); }
+code, .mono { font-family: var(--mono); font-size: .86em; }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+main { display: grid; gap: 44px; margin-top: 28px; }
+section { display: grid; gap: 14px; min-width: 0; }
+.sec-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.tag { font: 500 11px/1 var(--mono); padding: 4px 7px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); }
+.tag.new { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* at-a-glance strip */
+.glance { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.glance div { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; gap: 2px; min-width: 0; }
+.glance b { font: 600 14px/1.3 var(--body); }
+.glance span { color: var(--muted); font-size: 13px; }
+
+/* diagrams */
+figure { margin: 0; display: grid; gap: 8px; min-width: 0; }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.dg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--muted); }
+.dg .box { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.dg .box.hot { stroke: var(--accent); stroke-width: 2; fill: var(--accent-soft); }
+.dg .box.dash { stroke-dasharray: 4 3; }
+.dg .t { fill: var(--fg); font: 600 13px var(--body); }
+.dg .s { fill: var(--muted); font: 400 11.5px var(--body); }
+.dg .m { fill: var(--fg); font: 400 11.5px var(--mono); }
+.dg .h { fill: var(--accent); font: 500 11px var(--mono); letter-spacing: .06em; }
+.dg .lbl { fill: var(--muted); font: 500 11px var(--mono); }
+.dg .ln { stroke: currentColor; stroke-width: 1.3; fill: none; }
+.dg .ln.dash { stroke-dasharray: 4 3; }
+.dg .tip { fill: currentColor; }
+figcaption { color: var(--muted); font-size: 13.5px; max-width: 75ch; }
+
+/* tables */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; min-width: 640px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font: 500 11px/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+td.when { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* how-do-I list */
+.howto { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.howto div { border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; display: grid; gap: 6px; background: var(--panel); min-width: 0; }
+.howto p { font-size: 13.5px; color: var(--muted); }
+
+/* changelog */
+.log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-left: 2px solid var(--line); }
+.log li { position: relative; padding: 0 0 16px 20px; display: grid; gap: 3px; }
+.log li::before { content: ""; position: absolute; left: -6px; top: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--bg); border: 2px solid var(--line); }
+.log li.latest::before { border-color: var(--accent); background: var(--accent); }
+.log time { font: 500 12px var(--mono); color: var(--accent); font-variant-numeric: tabular-nums; }
+.log p { font-size: 14px; }
+.warn { color: var(--warn); }
+footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">~/Desktop/assistant · updated 2026-11-30</div>
+  <h1>Assistant System Map</h1>
+  <p class="lede">Everything built so far, in one place: what runs on its own, how you hear about it, and where each piece lives. This page is updated whenever a feature is added.</p>
+</header>
+
+<main>
+
+<section aria-labelledby="glance">
+  <h2 id="glance">At a glance</h2>
+  <div class="glance">
+    <div><b>7 scheduled jobs</b><span>Job Scout daily 07:00, iPhone battery daily 08:30. Projects sync, Mac health and the assistant backup every 3 days. Weekly review and the public showcase sync on Saturdays.</span></div>
+    <div><b>Mac + phone notifications</b><span>Every run notifies both. Click or tap to see the output.</span></div>
+    <div><b>Self-updating memory</b><span>Any AI session in this folder reads and updates memory, tasks and notes.</span></div>
+    <div><b>Job hunt pipeline</b><span>Postings found and drafted overnight. You pick and send.</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="jobs">
+  <div class="sec-head"><h2 id="jobs">Scheduled jobs and notifications</h2><span class="tag new">new 2026-11-27</span></div>
+  <p>macOS (launchd) starts each job on time. Every job runs inside <code>run_job.py</code>, which waits for Wi-Fi, runs it, then tells you on both devices.</p>
+  <figure>
+    <div class="scroll">
+    <svg class="dg" viewBox="0 0 860 845" role="img" aria-label="launchd starts seven jobs through run_job.py, which runs each job, then notifies the Mac and pushes to the iPhone through ntfy. Tapping the push opens job_viewer.py on the Mac over Tailscale, which reads the job outputs.">
+      <defs><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <text class="h" x="10" y="32">LAUNCHD TIMER</text>
+      <text class="h" x="200" y="32">WRAPPER</text>
+      <text class="h" x="390" y="32">JOB</text>
+      <text class="h" x="600" y="32">OUTPUT</text>
+
+      <rect class="box" x="10" y="50" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="75">Job Scout</text><text class="m" x="22" y="95">daily 07:00</text>
+      <rect class="box" x="10" y="140" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="165">Projects sync</text><text class="m" x="22" y="185">every 3 days 09:00</text>
+      <rect class="box" x="10" y="230" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="255">Mac health</text><text class="m" x="22" y="275">every 3 days 12:00</text>
+      <rect class="box" x="10" y="320" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="345">Weekly review</text><text class="m" x="22" y="365">Sat 10:00</text>
+
+      <rect class="box hot" x="200" y="50" width="150" height="600" rx="5"/>
+      <text class="t" x="214" y="78">run_job.py</text>
+      <text class="s" x="214" y="108">1  waits for Wi-Fi</text>
+      <text class="s" x="214" y="132">2  runs the job</text>
+      <text class="s" x="214" y="156">3  records the run</text>
+      <text class="s" x="214" y="180">4  notifies the Mac</text>
+      <text class="s" x="214" y="204">5  pushes to the phone</text>
+      <text class="s" x="214" y="630">wraps all 7 jobs</text>
+
+      <rect class="box" x="390" y="50" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="75">scout.py</text><text class="s" x="402" y="95">search, rate, draft</text>
+      <rect class="box" x="390" y="140" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="165">sync.py</text><text class="s" x="402" y="185">scan folders + GitHub</text>
+      <rect class="box" x="390" y="230" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="255">health_check.py</text><text class="s" x="402" y="275">battery + SSD</text>
+      <rect class="box" x="390" y="320" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="345">weekly_review.py</text><text class="s" x="402" y="365">tasks, jobs, job hunt</text>
+
+      <rect class="box" x="600" y="50" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="75">applications/DIGEST.md</text><text class="s" x="612" y="95">+ new drafts in to-send/</text>
+      <rect class="box" x="600" y="140" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="165">INDEX.md, projects/*.md</text><text class="s" x="612" y="185">committed + pushed to GitHub</text>
+      <rect class="box" x="600" y="230" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="255">health.csv</text><text class="s" x="612" y="275">+ latest-report.txt</text>
+      <rect class="box" x="600" y="320" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="345">notes/weekly/YYYY-Www.md</text><text class="s" x="612" y="365">+ LATEST.md</text>
+
+      <g>
+        <path class="ln" d="M160,80 H198" marker-end="url(#a1)"/><path class="ln" d="M160,170 H198" marker-end="url(#a1)"/><path class="ln" d="M160,260 H198" marker-end="url(#a1)"/><path class="ln" d="M160,350 H198" marker-end="url(#a1)"/>
+        <path class="ln" d="M350,80 H388" marker-end="url(#a1)"/><path class="ln" d="M350,170 H388" marker-end="url(#a1)"/><path class="ln" d="M350,260 H388" marker-end="url(#a1)"/><path class="ln" d="M350,350 H388" marker-end="url(#a1)"/>
+        <path class="ln" d="M560,80 H598" marker-end="url(#a1)"/><path class="ln" d="M560,170 H598" marker-end="url(#a1)"/><path class="ln" d="M560,260 H598" marker-end="url(#a1)"/><path class="ln" d="M560,350 H598" marker-end="url(#a1)"/>
+      </g>
+
+      <rect class="box" x="10" y="410" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="435">Assistant backup</text><text class="m" x="22" y="455">every 3 days 23:00</text>
+      <rect class="box" x="390" y="410" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="435">backup_push.py</text><text class="s" x="402" y="455">commit + push</text>
+      <rect class="box" x="600" y="410" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="435">github.com/zenthiccc/assistant</text><text class="s" x="612" y="455">private repo, full history</text>
+      <g><path class="ln" d="M160,440 H198" marker-end="url(#a1)"/><path class="ln" d="M350,440 H388" marker-end="url(#a1)"/><path class="ln" d="M560,440 H598" marker-end="url(#a1)"/></g>
+
+      <rect class="box" x="10" y="500" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="525">iPhone battery</text><text class="m" x="22" y="545">daily 08:30 (+21:00)</text>
+      <rect class="box" x="390" y="500" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="525">iphone_battery.py</text><text class="s" x="402" y="545">iPhone Analytics files</text>
+      <rect class="box" x="600" y="500" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="525">iphone-battery.html</text><text class="s" x="612" y="545">+ iphone-battery.csv</text>
+      <g><path class="ln" d="M160,530 H198" marker-end="url(#a1)"/><path class="ln" d="M350,530 H388" marker-end="url(#a1)"/><path class="ln" d="M560,530 H598" marker-end="url(#a1)"/></g>
+
+      <rect class="box" x="10" y="590" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="615">Showcase sync</text><text class="m" x="22" y="635">Sat 23:30</text>
+      <rect class="box" x="390" y="590" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="615">publish_showcase.py</text><text class="s" x="402" y="635">allowlist + redact + scan</text>
+      <rect class="box" x="600" y="590" width="250" height="60" rx="5"/>
+      <text class="m" x="612" y="615">zenthiccc/personal-ai-ops</text><text class="s" x="612" y="635">public portfolio copy</text>
+      <g><path class="ln" d="M160,620 H198" marker-end="url(#a1)"/><path class="ln" d="M350,620 H388" marker-end="url(#a1)"/><path class="ln" d="M560,620 H598" marker-end="url(#a1)"/></g>
+
+      <rect class="box" x="10" y="720" width="150" height="60" rx="5"/>
+      <text class="t" x="22" y="745">Mac notification</text><text class="s" x="22" y="765">click: opens the output</text>
+      <rect class="box" x="200" y="720" width="150" height="60" rx="5"/>
+      <text class="t" x="212" y="745">ntfy.sh</text><text class="s" x="212" y="765">push relay</text>
+      <rect class="box" x="390" y="720" width="170" height="60" rx="5"/>
+      <text class="t" x="402" y="745">iPhone, ntfy app</text><text class="s" x="402" y="765">results in the push</text>
+      <rect class="box" x="600" y="720" width="250" height="60" rx="5"/>
+      <text class="t" x="612" y="745">job_viewer.py (on the Mac)</text><text class="s" x="612" y="765">full page, Tailscale only</text>
+      <rect class="box dash" x="200" y="802" width="150" height="34" rx="5"/>
+      <text class="s" x="212" y="823">outbox/: retries offline</text>
+
+      <path class="ln" d="M230,650 V690 H85 V718" marker-end="url(#a1)"/>
+      <text class="lbl" x="122" y="683" text-anchor="middle">notifies</text>
+      <path class="ln" d="M300,650 V718" marker-end="url(#a1)"/>
+      <text class="lbl" x="306" y="690">pushes</text>
+      <path class="ln" d="M350,750 H388" marker-end="url(#a1)"/>
+      <path class="ln" d="M560,750 H598" marker-end="url(#a1)"/>
+      <text class="lbl" x="579" y="742" text-anchor="middle">tap</text>
+      <path class="ln" d="M725,718 V652" marker-end="url(#a1)"/>
+      <text class="lbl" x="731" y="690">reads all job outputs</text>
+      <path class="ln dash" d="M275,780 V800" marker-end="url(#a1)"/>
+    </svg>
+    </div>
+    <figcaption>Each job runs inside <code>run_job.py</code>. The phone push carries the results, so you can read it with the Mac asleep. Tapping it opens the full page, which needs the Mac awake and Tailscale on both devices. The Mac Ops Home Screen app also keeps the last copy of every page for when the Mac is asleep. Pushes that fail offline wait in <code>outbox/</code> and go out once the Mac is back online.</figcaption>
+  </figure>
+</section>
+
+<section aria-labelledby="hunt">
+  <div class="sec-head"><h2 id="hunt">Job hunt pipeline</h2><span class="tag">~/Desktop/centralized_projects</span></div>
+  <p>Job Scout drafts applications overnight from your project database. Nothing is sent until you choose what to send in a chat.</p>
+  <figure>
+    <div class="scroll">
+    <svg class="dg" viewBox="0 0 870 240" role="img" aria-label="jobboard.example postings go to scout.py, which drafts into to-send and lists them in the digest. You pick, then /send-applications sends through Chrome. scout.py draws on the projects database and profile.md and moves closed postings to archive.">
+      <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="box" x="10" y="40" width="120" height="64" rx="5"/><text class="t" x="20" y="66">jobboard.example</text><text class="s" x="20" y="86">5 keyword searches</text>
+      <rect class="box hot" x="156" y="40" width="120" height="64" rx="5"/><text class="t" x="166" y="66">scout.py</text><text class="s" x="166" y="86">rate, draft ≤5/day</text>
+      <rect class="box" x="302" y="40" width="120" height="64" rx="5"/><text class="m" x="312" y="66">to-send/</text><text class="s" x="312" y="86">letter + notes</text>
+      <rect class="box" x="448" y="40" width="120" height="64" rx="5"/><text class="m" x="458" y="66">DIGEST.md</text><text class="s" x="458" y="86">+ phone push</text>
+      <rect class="box" x="594" y="40" width="120" height="64" rx="5"/><text class="t" x="604" y="66">You</text><text class="s" x="604" y="86">pick, fill blanks</text>
+      <rect class="box" x="740" y="40" width="120" height="64" rx="5"/><text class="m" x="750" y="66">/send-apps</text><text class="s" x="750" y="86">Chrome, 10 pts each</text>
+      <path class="ln" d="M130,72 H154" marker-end="url(#a3)"/><path class="ln" d="M276,72 H300" marker-end="url(#a3)"/>
+      <path class="ln" d="M422,72 H446" marker-end="url(#a3)"/><path class="ln" d="M568,72 H592" marker-end="url(#a3)"/>
+      <path class="ln" d="M714,72 H738" marker-end="url(#a3)"/>
+      <text class="h" x="10" y="26">07:00 DAILY, ON ITS OWN</text>
+      <text class="h" x="594" y="26">WHEN YOU HAVE TIME</text>
+
+      <rect class="box" x="40" y="168" width="150" height="56" rx="5"/><text class="m" x="52" y="192">projects/*.md</text><text class="s" x="52" y="211">refreshed every 3 days</text>
+      <rect class="box" x="210" y="168" width="150" height="56" rx="5"/><text class="m" x="222" y="192">profile.md</text><text class="s" x="222" y="211">rates, availability</text>
+      <rect class="box" x="420" y="168" width="150" height="56" rx="5"/><text class="m" x="432" y="192">archive/</text><text class="s" x="432" y="211">closed postings</text>
+      <path class="ln" d="M115,168 L200,106" marker-end="url(#a3)"/><text class="lbl" x="128" y="140">projects to cite</text>
+      <path class="ln" d="M285,168 L238,106" marker-end="url(#a3)"/><text class="lbl" x="268" y="148">defaults</text>
+      <path class="ln dash" d="M362,104 L470,166" marker-end="url(#a3)"/><text class="lbl" x="420" y="128">moves closed</text>
+      <rect class="box" x="710" y="168" width="150" height="56" rx="5"/><text class="m" x="722" y="192">sent/</text><text class="s" x="722" y="211">replies: employer-reply</text>
+      <path class="ln" d="M800,104 V166" marker-end="url(#a3)"/><text class="lbl" x="806" y="140">files</text>
+    </svg>
+    </div>
+    <figcaption>Job Scout rates postings with Sonnet and drafts letters with Opus, and its drafting model can only read files. Postings it rates well but doesn't draft are still listed in the digest. Sending always waits for your picks and point amounts.</figcaption>
+  </figure>
+</section>
+
+<section aria-labelledby="sessions">
+  <div class="sec-head"><h2 id="sessions">How AI sessions keep the workspace current</h2><span class="tag">Claude Code + agy</span></div>
+  <p>Any AI tool you open in this folder starts from the same memory and task list, and hooks make sure each session's results get saved.</p>
+  <figure>
+    <div class="scroll">
+    <svg class="dg" viewBox="0 0 860 290" role="img" aria-label="You talk to Claude Code or agy, which reads memory and tasks at the start. It uses thirteen shared skills; sync_guard.py hooks trigger sync-workspace, which writes memory, tasks, notes and this map.">
+      <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="tip" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="box" x="10" y="115" width="90" height="60" rx="5"/><text class="t" x="55" y="150" text-anchor="middle">You</text>
+      <rect class="box" x="140" y="100" width="190" height="90" rx="5"/>
+      <text class="t" x="152" y="126">Claude Code or agy</text>
+      <text class="s" x="152" y="148">starts by reading AGENTS.md,</text>
+      <text class="s" x="152" y="166">memory and tasks</text>
+
+      <rect class="box" x="390" y="25" width="232" height="105" rx="5"/>
+      <text class="t" x="402" y="50">13 shared skills</text>
+      <text class="s" x="402" y="72">notes + tasks · sync · automation</text>
+      <text class="s" x="402" y="92">check-jobs · weekly-review</text>
+      <text class="s" x="402" y="112">work-privacy · mac-fix · new-project</text>
+      <text class="s" x="402" y="126">+ 5 job-hunt skills</text>
+
+      <rect class="box" x="390" y="175" width="200" height="90" rx="5"/>
+      <text class="t" x="402" y="200">sync_guard.py hooks</text>
+      <text class="s" x="402" y="222">nudge after every 4 prompts</text>
+      <text class="s" x="402" y="242">auto-sync when a session ends</text>
+
+      <rect class="box" x="650" y="20" width="200" height="46" rx="5"/><text class="m" x="662" y="48">memory/MEMORY.md</text>
+      <rect class="box" x="650" y="84" width="200" height="46" rx="5"/><text class="m" x="662" y="112">tasks/TODO.md</text>
+      <rect class="box" x="650" y="148" width="200" height="46" rx="5"/><text class="m" x="662" y="176">notes/ daily + topics</text>
+      <rect class="box hot" x="650" y="212" width="200" height="46" rx="5"/><text class="m" x="662" y="240">notes/system-map.html</text>
+
+      <path class="ln" d="M100,145 H138" marker-end="url(#a2)"/><text class="lbl" x="119" y="137" text-anchor="middle">asks</text>
+      <path class="ln" d="M330,125 L388,82" marker-end="url(#a2)"/><text class="lbl" x="336" y="96">uses</text>
+      <path class="ln" d="M330,168 L388,212" marker-end="url(#a2)"/><text class="lbl" x="334" y="208">on stop</text>
+      <path class="ln" d="M490,175 V132" marker-end="url(#a2)"/><text class="lbl" x="496" y="158">runs sync-workspace</text>
+      <path class="ln" d="M622,70 L648,43" marker-end="url(#a2)"/>
+      <path class="ln" d="M622,82 L648,107" marker-end="url(#a2)"/>
+      <path class="ln" d="M622,100 L648,170" marker-end="url(#a2)"/>
+      <path class="ln" d="M622,118 L648,234" marker-end="url(#a2)"/>
+      <text class="lbl" x="624" y="20">writes</text>
+    </svg>
+    </div>
+    <figcaption>The skills live in <code>.agents/skills/</code>, so every AI tool shares them. The hooks are set in <code>.claude/settings.json</code> (Claude Code) and <code>.agents/hooks.json</code> (agy). A session that ends unsynced gets synced in the background by a headless Sonnet run.</figcaption>
+  </figure>
+</section>
+
+<section aria-labelledby="sched">
+  <h2 id="sched">Schedule reference</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Job</th><th>When</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><b>Job Scout</b><br><span class="mono">com.example.job-scout</span></td><td class="when">daily 07:00</td><td>Searches jobboard.example, rates new postings, drafts up to 5 letters, archives closed postings. Never sends.</td></tr>
+      <tr><td><b>Projects sync</b><br><span class="mono">com.example.projects-sync</span></td><td class="when">Every 3 days, 09:00</td><td>Scans your code folders and GitHub, re-summarizes changed projects, commits and pushes.</td></tr>
+      <tr><td><b>Mac health</b><br><span class="mono">com.example.health-checks</span></td><td class="when">Every 3 days, 12:00</td><td>Logs battery capacity and cycles, SSD wear and errors, and free disk. Alerts on problems.</td></tr>
+      <tr><td><b>iPhone battery</b><br><span class="mono">com.example.iphone-battery</span></td><td class="when">daily 08:30 (21:00 retry only if the morning run failed)</td><td>Copies the iPhone's daily Analytics files to the Mac (USB, or Wi-Fi when the phone is on the Mac's network; missed days fill in within about a week), logs battery health and cycles, and rebuilds a dashboard like the Battery Report shortcut's (overview, monthly trend, forecast, history). The phone opens it from the push.</td></tr>
+      <tr><td><b>Weekly review</b><br><span class="mono">com.example.weekly-review</span></td><td class="when">Sat 10:00</td><td>Lists stale tasks and checks that are due, job health and job-hunt numbers. Changes nothing; say "weekly review" in a chat to act on it.</td></tr>
+      <tr><td><b>Assistant backup</b><br><span class="mono">com.example.assistant-backup</span></td><td class="when">Every 3 days, 23:00</td><td>Scans for secrets (gitleaks; a hit blocks the push), commits every change in this folder and pushes it to the private GitHub repo. Only this folder; the rest of the Mac has no backup yet.</td></tr>
+      <tr><td><b>Showcase sync</b><br><span class="mono">com.example.showcase-sync</span></td><td class="when">Sat 23:30</td><td>Rebuilds the public portfolio copy (<code>github.com/zenthiccc/personal-ai-ops</code>): copies only the allowlisted code and docs, redacts personal details, and blocks the push if a private term, email, Tailscale IP or hostname, or a gitleaks secret is left. Own git history, separate from the private backup.</td></tr>
+      <tr><td><b>Backup watchdog</b><br><span class="mono">GitHub Actions</span></td><td class="when">daily 09:00 (on GitHub)</td><td>Fails if the last backup push is over 7 days old, so GitHub emails you even when the Mac is off. Every backup run commits <code>.backup-heartbeat</code>, so a week without edits isn't a false alarm.</td></tr>
+      <tr><td><b>Job viewer</b><br><span class="mono">com.example.job-viewer</span></td><td class="when">always on</td><td>Serves job outputs and this map to your phone over Tailscale, and re-sends pushes that failed while offline.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="lede">If the Mac is asleep at the scheduled time, the job runs when it wakes. If the Mac is shut down, that run is skipped. Each job's script, output files and log are listed in the next section.</p>
+</section>
+
+<section aria-labelledby="files">
+  <div class="sec-head"><h2 id="files">Job files: script, output, log</h2><span class="tag new">new 2026-11-30</span></div>
+  <p class="lede">The full path of every file a job runs or writes. <b>Bold</b> marks the file the notification opens. To show one in Finder, run <code>open -R &lt;path&gt;</code> in a terminal; for a folder, <code>open &lt;folder&gt;</code>.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Job</th><th>Script that runs</th><th>Output files</th><th>Log</th></tr></thead>
+    <tbody>
+      <tr><td><b>Job Scout</b></td><td><code>~/Desktop/centralized_projects/scripts/scout.py</code><br>settings: <code>~/Desktop/centralized_projects/scout.json</code><br>prompts: <code>…/centralized_projects/scripts/prompts/</code></td><td><b><code>~/Desktop/centralized_projects/applications/DIGEST.md</code></b> (today's picks)<br><code>…/applications/to-send/</code> drafted letters, one folder each<br><code>…/applications/sent/</code> after <code>/send-applications</code><br><code>…/applications/archive/</code> closed postings<br>plus one line in <code>~/Desktop/assistant/notes/daily/YYYY-MM-DD.md</code></td><td><code>~/Library/Logs/job-scout.log</code></td></tr>
+      <tr><td><b>Projects sync</b></td><td><code>~/Desktop/centralized_projects/scripts/sync.py</code> (run as <code>sync.py sync</code>)<br>watched folders: <code>…/centralized_projects/sources.json</code></td><td><b><code>~/Desktop/centralized_projects/INDEX.md</code></b><br><code>…/centralized_projects/projects/*.md</code> one file per project</td><td><code>~/Library/Logs/projects-sync.log</code></td></tr>
+      <tr><td><b>Mac health</b></td><td><code>~/Desktop/assistant/scripts/health_check.py</code></td><td><b><code>~/Documents/Health_Logs/latest-report.txt</code></b><br><code>~/Documents/Health_Logs/health.csv</code> full history</td><td><code>~/Library/Logs/health-checks.log</code></td></tr>
+      <tr><td><b>iPhone battery</b></td><td><code>~/Desktop/assistant/scripts/iphone_battery.py</code><br>copies files with <code>…/scripts/iphone_pull.py</code> (pymobiledevice3 venv + pairing: <code>~/Library/Application Support/iphone-battery/</code>)</td><td><b><code>~/Documents/Health_Logs/iphone-battery.html</code></b> (dashboard)<br><code>~/Documents/Health_Logs/iphone-battery.csv</code> one row per day<br><code>~/Documents/Health_Logs/iphone-battery-serials.json</code> battery serials (first/last day seen)<br><code>~/Documents/Health_Logs/iphone-analytics/</code> raw files, kept 120 days</td><td><code>~/Library/Logs/iphone-battery.log</code></td></tr>
+      <tr><td><b>Weekly review</b></td><td><code>~/Desktop/assistant/scripts/weekly_review.py</code></td><td><b><code>~/Desktop/assistant/notes/weekly/LATEST.md</code></b><br><code>…/notes/weekly/YYYY-Www.md</code> one file per week</td><td><code>~/Library/Logs/weekly-review.log</code></td></tr>
+      <tr><td><b>Assistant backup</b></td><td><code>~/Desktop/assistant/scripts/backup_push.py</code></td><td>a commit pushed to <code>github.com/zenthiccc/assistant</code><br><code>~/Desktop/assistant/.backup-heartbeat</code> time of the last run</td><td><b><code>~/Library/Logs/assistant-backup.log</code></b></td></tr>
+      <tr><td><b>Showcase sync</b></td><td><code>~/Desktop/assistant/scripts/publish_showcase.py</code><br>what's published: <code>…/assistant/showcase/showcase.json</code><br>private redaction rules (never published): <code>…/assistant/showcase/private.json</code><br>public-only files (README, example memory/tasks): <code>…/assistant/showcase/public/</code></td><td>a commit pushed to <code>github.com/zenthiccc/personal-ai-ops</code><br>local mirror: <code>~/Library/Application Support/assistant-showcase/repo/</code></td><td><b><code>~/Library/Logs/showcase-sync.log</code></b></td></tr>
+      <tr><td><b>Backup watchdog</b></td><td><code>~/Desktop/assistant/scripts/check_backup_fresh.py</code><br>schedule: <code>~/Desktop/assistant/.github/workflows/backup-watchdog.yml</code></td><td>email from GitHub on failure</td><td>repo → Actions tab</td></tr>
+      <tr><td><b>Job viewer</b></td><td><code>~/Desktop/assistant/scripts/job_viewer.py</code></td><td>phone pages only (writes no files); shows each file's path; opens text files an output links to inside its own folder. Mac Ops app files: <code>scripts/viewer_assets/</code> (sw.js, icons). HTTPS: <code>tailscale serve</code> → <code>http://127.0.0.1:8787</code></td><td><code>~/Library/Logs/job-viewer.log</code></td></tr>
+    </tbody>
+  </table></div>
+  <div class="tbl"><table>
+    <thead><tr><th>Shared by every job</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><td>Schedule files (when each job runs)</td><td><code>~/Library/LaunchAgents/com.example.&lt;job&gt;.plist</code></td></tr>
+      <tr><td>Wrapper that runs a job and sends its notifications</td><td><code>~/Desktop/assistant/scripts/run_job.py</code> (every job except Job viewer)</td></tr>
+      <tr><td>Last-run record per job (time, exit code)</td><td><code>~/Library/Application Support/job-notify/state/&lt;job&gt;.json</code></td></tr>
+      <tr><td>Phone pushes waiting to be re-sent</td><td><code>~/Library/Application Support/job-notify/outbox/</code></td></tr>
+      <tr><td>Health check of all jobs at once</td><td><code>python3 ~/Desktop/assistant/scripts/jobs_status.py</code></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section aria-labelledby="howto">
+  <h2 id="howto">When you want to…</h2>
+  <div class="howto">
+    <div><h3>Check that the jobs ran</h3><p>Say "check the jobs" (the <code>check-jobs</code> skill finds and fixes problems). In a terminal, also over SSH from the phone: <code>python3 scripts/jobs_status.py</code></p></div>
+    <div><h3>Review the week</h3><p>Tap Saturday's push to read it. Say "weekly review" to prune tasks and pick a big task for spare quota.</p></div>
+    <div><h3>Answer an employer</h3><p>Paste their message and say "they replied". The <code>employer-reply</code> skill saves it, checks red flags and drafts your answer.</p></div>
+    <div><h3>Ask a work privacy question</h3><p>"Can I put X into Copilot / the repo?" The <code>work-privacy-check</code> skill answers from your data-handling note. Describe the file; never paste work data here.</p></div>
+    <div><h3>Fix something on the Mac</h3><p>Describe the symptom. The <code>mac-fix</code> skill checks past fixes, then diagnoses and records the fix in a note.</p></div>
+    <div><h3>Start a new project</h3><p>"Let's build X." The <code>new-project</code> skill creates the folder with its plan, suggests MCP servers or plugins for the stack (installed only once you approve), registers it in the project database and adds the first task.</p></div>
+    <div><h3>Send job applications</h3><p>Open Claude Code in <code>centralized_projects</code>, say which picks to send and how many points each, then run <code>/send-applications</code>.</p></div>
+    <div><h3>Add a new scheduled job</h3><p>Ask in this folder. The <code>automation-and-schedules</code> skill sets it up with notifications included.</p></div>
+    <div><h3>Back up this folder now</h3><p>Run <code>python3 scripts/backup_push.py</code>. It commits and pushes to the private GitHub repo; the job also does this every 3 days.</p></div>
+    <div><h3>Stop a job</h3><p>Each job's stop command is in <code>tasks/TODO.md</code> under Recurring &amp; Scheduled.</p></div>
+    <div><h3>Fix missing notifications</h3><p>System Settings, Notifications, terminal-notifier: allow it. On the phone: Tailscale on, ntfy subscribed.</p></div>
+    <div><h3>Open this map on the phone</h3><p>Open the <b>Mac Ops</b> app on the Home Screen, then the Map tab. Works with the Mac asleep too (last saved copy). To install: open <code>https://my-mac.your-tailnet.ts.net/&lt;token&gt;/</code> in Safari, Share, Add to Home Screen.</p></div>
+    <div><h3>Reach the Mac from your phone</h3><p>RealVNC for the screen, Termius for a terminal, both over Tailscale. See <code>notes/topics/iphone-remote-access-tailscale.md</code>.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="where">
+  <h2 id="where">Where things live</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Place</th><th>Holds</th></tr></thead>
+    <tbody>
+      <tr><td><code>~/Desktop/assistant/</code></td><td>This workspace: <code>AGENTS.md</code> rules, <code>memory/</code>, <code>tasks/</code>, <code>notes/</code>, <code>scripts/</code>, shared skills in <code>.agents/skills/</code>; its own private git repo on GitHub (<code>zenthiccc/assistant</code>)</td></tr>
+      <tr><td><code>assistant/scripts/</code></td><td><code>run_job.py</code> (job wrapper), <code>job_viewer.py</code> (phone pages), <code>jobs_status.py</code> (job health check), <code>weekly_review.py</code>, <code>mirror_skills.py</code> (job-hunt skill copies for agy), <code>health_check.py</code>, <code>iphone_battery.py</code> + <code>iphone_pull.py</code> (iPhone battery), <code>backup_push.py</code> (GitHub backup), <code>check_backup_fresh.py</code> (watchdog), <code>publish_showcase.py</code> (public portfolio copy), <code>assistant.py</code> (tasks and notes CLI), <code>profile_schema.py</code>, Gmail AppleScripts, <code>hooks/sync_guard.py</code></td></tr>
+      <tr><td><code>~/Desktop/centralized_projects/</code></td><td>Project database (<code>projects/</code>, <code>INDEX.md</code>), <code>profile.md</code>, <code>applications/</code>; scripts in <code>scripts/</code> (<code>scout.py</code>, <code>sync.py</code>, <code>applications.py</code>); its own git repo on GitHub</td></tr>
+      <tr><td><code>~/Library/LaunchAgents/com.example.*.plist</code></td><td>The seven launchd schedules</td></tr>
+      <tr><td><code>~/Library/Application Support/job-notify/</code></td><td>Phone push settings (private), last-run records, offline outbox</td></tr>
+      <tr><td><code>~/Library/Application Support/job-notify/bin/</code></td><td>One named link to Homebrew Python per job ("python3 - Mac Health", "python3 - Job Scout", …), so Login Items shows which job each "python3" row is</td></tr>
+      <tr><td><code>~/Documents/Health_Logs/</code></td><td>Mac health history since July 2025 plus the latest report; iPhone battery CSV, dashboard and raw Analytics files</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section aria-labelledby="changes">
+  <h2 id="changes">What was built, and when</h2>
+  <ol class="log">
+    <li class="latest"><time>2026-12-04</time><p>New job: <b>Showcase sync</b> (Sat 23:30). <code>scripts/publish_showcase.py</code> publishes a cleaned copy of this system to the public repo <code>zenthiccc/personal-ai-ops</code> as a portfolio. It copies only an allowlist (code, skills, hooks, launchd plists, this map; job-hunt code under <code>job-hunt/</code>, with the job board's name removed), never memory, tasks, notes, applications or logs. It rewrites names, paths, labels and hostnames, adds a portfolio README with example memory/tasks files, and refuses to push if a private term, email, Tailscale IP or hostname, the phone-push topic or viewer token, or a gitleaks hit is left. Left out: <code>work-privacy-check</code>, <code>profile_schema.py</code>, Gmail AppleScripts.</p></li>
+    <li><time>2026-12-04</time><p>iPhone battery job fixes after the battery swap. The 2026-12-02 file held two battery records, the second empty, and the job used the empty one, so that day showed "Unavailable". It now uses the fullest record and re-reads any day stored empty. A new battery is now detected against the last day that had a cycle count, so an empty day can't hide the swap. Dashboard: the battery icon stays full above 100 % (a new battery reads ~109 %), and the trend chart's scale goes above 100 % so the new battery's bar fits. Each copy now also reads the battery serial live from the iPhone (<code>iphone_pull.py</code> → <code>battery-live.json</code>; not in the Analytics files) into <code>iphone-battery-serials.json</code>. The dashboard has a card for the current battery (production date, install date, serial) and one per replaced battery (serial, production, installed, replaced, last reading). Production date = report time minus the battery's powered hours, the way coconutBattery works it out, because the new pack's date code (<code>929</code>) is wrong.</p></li>
+    <li><time>2026-12-02</time><p>The phone pages became the <b>Mac Ops</b> Home Screen app (a PWA). <code>tailscale serve</code> gives the viewer an HTTPS address inside the tailnet (<code>https://my-mac.your-tailnet.ts.net/&lt;token&gt;/</code>; the Mac was renamed in Tailscale so no personal name shows in public certificate logs). A service worker (<code>scripts/viewer_assets/sw.js</code>) loads each page live when the Mac answers, saves a copy, and when the Mac is asleep shows the last copy with an amber "Offline · saved &lt;time&gt;" bar. Opening the app saves every job page. Bottom tab bar Jobs | Map; job pages swap it for a back bar. Push links now use the HTTPS address. Serve points at <code>127.0.0.1:8787</code>, which the viewer now also listens on, because Tailscale's macOS app can't proxy to the Mac's own 100.x address. Funnel stays off. The back bar is solid and only pinned in the installed app, because Safari's top address bar faded it. <code>jobs_status.py</code> flags it if the HTTPS address is off. Icon: a teal <code>&gt;_</code> traced in a dot grid with a green badge.</p></li>
+    <li><time>2026-12-01</time><p>Phone pages redone for small screens. <code>job_viewer.py</code> now shows every file's path (<code>~/…</code>, folders grey, file name bold) on the job list, each output, each log, and at the bottom of HTML pages (battery dashboard, this map). Links inside an output to text files in the same folder now open (Job Scout's <code>letter.md</code> / <code>projects.md</code>); it still refuses anything outside the output's folder and anything that isn't a text file. Job list = cards; wide Markdown tables turn into stacked cards on the phone; logs open scrolled to the end. iPhone battery dashboard now follows the shortcut's screen recording: smaller text, tap a month's bar to highlight it and show that month's last cycle count and the change from the month before, and History on its own page (History button, back arrow) with all 8 columns fitting the screen width.</p></li>
+    <li><time>2026-12-01</time><p>New job: iPhone battery (daily 08:30; first set to 10:00 the same day). The Mac copies the iPhone's daily Analytics files with pymobiledevice3, over USB or the home Wi-Fi through macOS's own device service. Tailscale doesn't work for this, because iOS only allows it on the local network, logs battery health and cycles to <code>iphone-battery.csv</code>, and builds a dashboard modelled on the Battery Report shortcut. A cycle-count drop marks a new battery. <code>job_viewer.py</code> now serves a job's <code>.html</code> output as is. The iPhone keeps about a week of files, so the job alerts from day 4 without a copy, flags a broken pairing or analytics sharing turned off, and marks missing days in History. Wi-Fi copying needs the iPhone's Private Wi-Fi Address off for the home network. A locked iPhone appears on Wi-Fi only now and then, so each run looks for it for up to 6 minutes. Hotel Wi-Fi won't work (devices are kept apart), so on trips plug in by USB or AirDrop the files.</p></li>
+    <li><time>2026-11-30</time><p>New "Job files" section: the full path of every job's script, output files and log, plus the files all jobs share (schedules, wrapper, last-run records). The Output and Log columns moved there from the schedule table.</p></li>
+    <li><time>2026-11-30</time><p><code>new-project</code> now suggests up to 3 dev tools for the project's stack (portable MCP servers or plugins, or an installed CLI when one does the job). It installs only the ones you approve, at project scope in <code>.mcp.json</code>, and lists them in the project's AGENTS.md so other AI tools can set them up too.</p></li>
+    <li><time>2026-11-30</time><p>Named jobs in Login Items: each launchd job now starts Python through a link in <code>job-notify/bin/</code> named after the job, so System Settings → Login Items lists "python3 - Mac Health", "python3 - Job Scout", "python3 - Projects Sync", "python3 - Weekly Review", "python3 - Assistant Backup" and "python3 - Job Viewer" instead of six identical "python3" rows. Same Python binary, so folder permissions are unchanged.</p></li>
+    <li><time>2026-11-30</time><p>Backup safety: <code>backup_push.py</code> scans for secrets with gitleaks before each commit, and a found secret blocks the backup. A GitHub Actions watchdog (<code>.github/workflows/backup-watchdog.yml</code>) runs daily and emails you if no backup has arrived for 7 days. Each backup also commits a <code>.backup-heartbeat</code> timestamp, so a week without edits doesn't trigger a false alarm.</p></li>
+    <li><time>2026-11-30</time><p>This folder is now a private GitHub repo (<code>zenthiccc/assistant</code>), backed up every 3 days at 23:00 by <code>backup_push.py</code> (launchd <code>com.example.assistant-backup</code>), which commits every change and pushes it. Projects sync skips this repo so it never shows up as a portfolio project.</p></li>
+    <li><time>2026-11-29</time><p>Job viewer no longer crash-loops after wake: <code>tailscale ip</code> reports the address before macOS puts it on the interface (Errno 49), so <code>job_viewer.py</code> now retries the bind every 10 s instead of exiting. It also stops logging a traceback every time the phone drops a connection, and log lines now carry timestamps. <code>jobs_status.py</code> no longer flags old log errors for an always-on job that is running.</p></li>
+    <li><time>2026-11-29</time><p>Projects sync and Mac health now run every 3 days instead of Mondays. launchd can't do "every 3 days", so they fire daily and <code>run_job.py --every-days 3</code> skips quietly until 3 days have passed since the last good run (a failure retries the next day). <code>jobs_status.py</code> knows about the skips.</p></li>
+    <li><time>2026-11-29</time><p>Job Scout no longer crashes when a posting it drafted closes in the same run: the digest skips drafts that the sweep just archived.</p></li>
+    <li><time>2026-11-28</time><p>Six new skills: <code>check-jobs</code> (with <code>jobs_status.py</code>), <code>weekly-review</code> (Saturday 10:00 job), <code>work-privacy-check</code>, <code>employer-reply</code>, <code>mac-fix</code>, <code>new-project</code>. Scheduling skill updated with the Mac's known gotchas. The first check found the Mac health job unloaded, and it's loaded again. The job-hunt skills now work in agy too: copied here by <code>mirror_skills.py</code>, and linked as <code>.agents/skills</code> in centralized_projects.</p></li>
+    <li><time>2026-11-27</time><p>This map: a plain HTML file in <code>notes/</code>, opened on the phone through the job viewer. Rule: new features stay AI- and platform-agnostic.</p></li>
+    <li><time>2026-11-27</time><p>Phone pushes carry the full results. Failed pushes retry, and jobs wait for Wi-Fi after the Mac wakes.</p></li>
+    <li><time>2026-11-27</time><p>Notifications for every job: Mac (click to open the output) and iPhone through ntfy, with a Tailscale-only viewer.</p></li>
+    <li><time>2026-11-27</time><p>Job Scout: a daily jobboard.example search, rating and drafting pipeline, plus <code>/send-applications</code>.</p></li>
+    <li><time>2026-11-26</time><p>Mac health log rebuilt (weekly). Projects sync repaired after a Homebrew Python change and moved to weekly. iPhone remote access over Tailscale.</p></li>
+    <li><time>2026-11-19</time><p>Cross-tool skills and auto-sync hooks for Claude Code and agy. Work data-handling rules and a schema-only profiler.</p></li>
+    <li><time>2026-11-17</time><p>Workspace created: rules, memory, tasks, notes, and the <code>assistant.py</code> CLI.</p></li>
+  </ol>
+</section>
+
+</main>
+<footer>Source: <code>~/Desktop/assistant/notes/system-map.html</code>, a plain HTML file with no outside services. On the phone: tap any job push, then System map (Tailscale on). Any AI tool updates it after each new feature, as part of the workspace sync.</footer>
+</div>
+</body>
+</html>

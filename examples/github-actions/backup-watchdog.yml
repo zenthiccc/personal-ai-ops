@@ -1,0 +1,21 @@
+# Emails you (via GitHub's failed-workflow notification) when the Mac's
+# backup job stops pushing. Logic lives in scripts/check_backup_fresh.py,
+# so it runs the same way outside GitHub.
+name: Backup watchdog
+
+on:
+  schedule:
+    - cron: "0 1 * * *"   # daily 01:00 UTC = 09:00 PHT
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Last backup is at most 7 days old
+        run: python3 scripts/check_backup_fresh.py --max-days 7

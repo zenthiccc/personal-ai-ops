@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Comment</key>
+	<string>Daily 08:30 (+21:00 retry if the morning run failed; run_job.py --every-days 1): copy iPhone Analytics files over USB/Tailscale (iphone_pull.py), add a row to ~/Documents/Health_Logs/iphone-battery.csv, rebuild iphone-battery.html</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>com.example.iphone-battery</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/you/Library/Application Support/job-notify/bin/python3 - iPhone Battery</string>
+		<string>/Users/you/Desktop/assistant/scripts/run_job.py</string>
+		<string>--name</string>
+		<string>iPhone battery</string>
+		<string>--open</string>
+		<string>/Users/you/Documents/Health_Logs/iphone-battery.html</string>
+		<string>--log</string>
+		<string>/Users/you/Library/Logs/iphone-battery.log</string>
+		<string>--every-days</string>
+		<string>1</string>
+		<string>--</string>
+		<string>/opt/homebrew/opt/python@3.13/libexec/bin/python3</string>
+		<string>/Users/you/Desktop/assistant/scripts/iphone_battery.py</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Users/you/Library/Logs/iphone-battery.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/you/Library/Logs/iphone-battery.log</string>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Hour</key>
+			<integer>8</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+		</dict>
+		<dict>
+			<key>Hour</key>
+			<integer>21</integer>
+			<key>Minute</key>
+			<integer>0</integer>
+		</dict>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/you/Desktop/assistant</string>
+</dict>
+</plist>

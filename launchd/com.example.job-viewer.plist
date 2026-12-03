@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Comment</key>
+	<string>Read-only viewer for scheduled-job outputs, Tailscale IP only (assistant/scripts/job_viewer.py)</string>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>com.example.job-viewer</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/you/Library/Application Support/job-notify/bin/python3 - Job Viewer</string>
+		<string>/Users/you/Desktop/assistant/scripts/job_viewer.py</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/you/Library/Logs/job-viewer.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/you/Library/Logs/job-viewer.log</string>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+</dict>
+</plist>

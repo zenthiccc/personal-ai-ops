@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Byte-compile every script
+        run: python -m compileall -q scripts job-hunt/scripts
+      - name: Every script answers --help without side effects
+        run: |
+          for f in scripts/jobs_status.py scripts/weekly_review.py scripts/publish_showcase.py \
+                   scripts/backup_push.py job-hunt/scripts/applications.py; do
+            python "$f" --help > /dev/null || { echo "::error::$f --help failed"; exit 1; }
+          done

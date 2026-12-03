@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Comment</key>
+	<string>Every 3 days (23:00 daily trigger, run_job.py --every-days 3; on wake if asleep): commit + push ~/Desktop/assistant to private GitHub repo zenthiccc/assistant</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>Label</key>
+	<string>com.example.assistant-backup</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/you/Library/Application Support/job-notify/bin/python3 - Assistant Backup</string>
+		<string>/Users/you/Desktop/assistant/scripts/run_job.py</string>
+		<string>--name</string>
+		<string>Assistant backup</string>
+		<string>--open</string>
+		<string>/Users/you/Library/Logs/assistant-backup.log</string>
+		<string>--log</string>
+		<string>/Users/you/Library/Logs/assistant-backup.log</string>
+		<string>--every-days</string>
+		<string>3</string>
+		<string>--</string>
+		<string>/opt/homebrew/opt/python@3.13/libexec/bin/python3</string>
+		<string>/Users/you/Desktop/assistant/scripts/backup_push.py</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>/Users/you/Library/Logs/assistant-backup.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/you/Library/Logs/assistant-backup.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>23</integer>
+		<key>Minute</key>
+		<integer>0</integer>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>/Users/you/Desktop/assistant</string>
+</dict>
+</plist>
