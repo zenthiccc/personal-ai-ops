@@ -49,8 +49,8 @@ flowchart LR
   J5 --> GH[(GitHub: private backup, public showcase)]
 ```
 
-The full picture, with every schedule and file location, is in [`notes/system-map.html`](notes/system-map.html).
-Download it and open it in a browser. It's the same page the phone app shows.
+**[View the system map](https://zenthiccc.github.io/personal-ai-ops/)**: every job, schedule and file
+location on one page ([source](notes/system-map.html)). It's the same page the phone app shows.
 
 ## Design choices
 
