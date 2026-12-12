@@ -4,7 +4,7 @@
 Scans the sources in sources.json (local folders + GitHub), keeps one Markdown
 entry per project in projects/, and regenerates INDEX.md.
 
-  sync.py sync [--no-ai] [--force] [--only TEXT] [--no-push] [--dry-run]
+  sync.py sync [--no-ai] [--force] [--only TEXT] [--backfill N] [--no-push] [--dry-run]
   sync.py status | pending
   sync.py add-source PATH [--category C] [--single] [--confidential] [--exclude NAME ...]
   sync.py apply-summary SLUG JSON_FILE     (used by a chat AI to fill a pending entry)
@@ -73,20 +73,35 @@ FM_ORDER = [
     "keywords", "fits_roles", "showcase_score", "links", "sources", "confidential",
     "hidden", "locked", "no_repo_link", "archived", "needs_summary", "fingerprint", "last_synced",
 ]
+# Order of the groups in an entry's "## Tech stack" section.
+STACK_LAYERS = ["Languages", "Frontend", "Backend", "Data & storage", "AI & LLM",
+                "Automation & scraping", "Infra & deploy", "Testing & tooling", "Other"]
+# Fields an older summary JSON must have; write_up and stack_details are added on the next
+# summary (see backfill in cmd_sync).
+CORE_REQUIRED = ["name", "one_liner", "summary", "what_i_built", "highlights", "stack",
+                 "keywords", "fits_roles", "status", "role", "showcase_score"]
+WRITEUP_HEADING = "## Write-up"
 SUMMARY_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["name", "one_liner", "summary", "what_i_built", "highlights", "stack",
-                 "keywords", "fits_roles", "status", "role", "showcase_score"],
+    "required": ["name", "one_liner", "summary", "write_up", "what_i_built", "highlights",
+                 "stack", "stack_details", "keywords", "fits_roles", "status", "role",
+                 "showcase_score"],
     "properties": {
         "name": {"type": "string"},
         "one_liner": {"type": "string"},
         "summary": {"type": "string"},
         "problem": {"type": "string"},
+        "write_up": {"type": "array", "items": {"type": "string"}},
         "what_i_built": {"type": "array", "items": {"type": "string"}},
         "highlights": {"type": "array", "items": {"type": "string"}},
         "technical_notes": {"type": "array", "items": {"type": "string"}},
         "stack": {"type": "array", "items": {"type": "string"}},
+        "stack_details": {"type": "array", "items": {
+            "type": "object", "additionalProperties": False,
+            "required": ["layer", "tech", "used_for"],
+            "properties": {"layer": {"type": "string", "enum": STACK_LAYERS},
+                           "tech": {"type": "string"}, "used_for": {"type": "string"}}}},
         "keywords": {"type": "array", "items": {"type": "string"}},
         "fits_roles": {"type": "array", "items": {"type": "string"}},
         "status": {"type": "string",
@@ -188,7 +203,7 @@ def load_entries():
     for f in sorted(PROJECTS.glob("*.md")):
         fm, head, gen, tail = parse_entry(f.read_text())
         fm.setdefault("slug", f.stem)
-        entries[f.stem] = {"fm": fm, "tail": tail, "file": f}
+        entries[f.stem] = {"fm": fm, "tail": tail, "file": f, "has_writeup": WRITEUP_HEADING in gen}
     return entries
 
 
@@ -202,16 +217,34 @@ def bullets(items):
     return "\n".join(f"- {i}" for i in items if i) or "- (none recorded)"
 
 
+def render_stack(details):
+    groups = {}
+    for d in details:
+        layer = d["layer"] if d["layer"] in STACK_LAYERS else "Other"
+        groups.setdefault(layer, []).append(d)
+    out = ["## Tech stack (what each part is used for)"]
+    for layer in STACK_LAYERS:
+        if layer in groups:
+            out += ["", f"**{layer}**", ""]
+            out += [f"- {d['tech']}: {d['used_for']}" if d["used_for"] else f"- {d['tech']}"
+                    for d in groups[layer]]
+    return "\n".join(out) + "\n\n"
+
+
 def render_entry(fm, summary, facts, tail):
     parts = [dump_frontmatter(fm), f"\n# {fm['name']}\n\n", GEN_START, "\n"]
     if summary:
         parts.append(f"## Summary\n\n{summary['summary']}\n\n")
         if summary.get("problem"):
             parts.append(f"## Problem it solves\n\n{summary['problem']}\n\n")
+        if summary.get("write_up"):
+            parts.append(f"{WRITEUP_HEADING}\n\n" + "\n\n".join(summary["write_up"]) + "\n\n")
         parts.append(f"## What I built\n\n{bullets(summary['what_i_built'])}\n\n")
         parts.append(f"## Highlights (resume-ready)\n\n{bullets(summary['highlights'])}\n\n")
         if summary.get("technical_notes"):
             parts.append(f"## Technical notes\n\n{bullets(summary['technical_notes'])}\n\n")
+        if summary.get("stack_details"):
+            parts.append(render_stack(summary["stack_details"]))
     else:
         parts.append("## Summary\n\n_Not summarized yet (needs_summary: true). "
                      "Run `python3 scripts/sync.py pending` or ask the AI chat to fill this in._\n\n")
@@ -313,7 +346,10 @@ def gh_ready():
 
 
 def list_github(user):
-    """Return (repos, ok). Uses gh when logged in (sees private repos), else the public API."""
+    """Return (repos, complete). Uses gh when logged in (sees private repos), else the public API.
+
+    complete is True only for the gh listing: the public API leaves out private repos, so its
+    result must never be used to archive entries whose repo seems to be gone."""
     if gh_ready():
         fields = ("name,nameWithOwner,description,url,isPrivate,isFork,isArchived,"
                   "primaryLanguage,pushedAt,createdAt,homepageUrl")
@@ -340,7 +376,7 @@ def list_github(user):
             "private": r.get("private", False), "fork": r.get("fork", False),
             "language": r.get("language") or "", "pushed_at": r.get("pushed_at") or "",
             "created_at": r.get("created_at") or "", "homepage": r.get("homepage") or "",
-        } for r in data], True
+        } for r in data], False  # public repos only: not complete
     except Exception as e:  # network down, rate limit, bad payload
         log(f"  GitHub listing failed: {e}")
         return [], False
@@ -540,9 +576,13 @@ def extract_json(text):
 def valid_summary(d):
     if not isinstance(d, dict):
         return None
-    if any(k not in d for k in SUMMARY_SCHEMA["required"]):
+    if any(k not in d for k in CORE_REQUIRED):
         return None
-    for k in ("what_i_built", "highlights", "stack", "keywords", "fits_roles", "technical_notes"):
+    details = d.get("stack_details") or []
+    d["stack_details"] = [
+        {k: str(x.get(k, "")).strip() for k in ("layer", "tech", "used_for")}
+        for x in (details if isinstance(details, list) else []) if isinstance(x, dict) and x.get("tech")]
+    for k in ("write_up", "what_i_built", "highlights", "stack", "keywords", "fits_roles", "technical_notes"):
         v = d.get(k, [])
         d[k] = [str(x).strip() for x in v] if isinstance(v, list) else [str(v)]
     try:
@@ -789,6 +829,29 @@ def cmd_sync(args):
         if changed or retry:
             jobs.append((c, entry, slug, fp))
     log(f"{len(cands)} projects found, {len(jobs)} new or changed")
+    # Backfill: re-summarize unchanged entries written before the write-up and tech-stack
+    # sections existed, a few per run, strongest projects first.
+    limit = args.backfill if args.backfill is not None else \
+        int(cfg["summarizer"].get("backfill_per_run", 5))
+    if use_ai and limit > 0:
+        queued = {slug for _, _, slug, _ in jobs}
+        old = []
+        for c in cands:
+            slug = (by_local.get(tilde(c["path"])) if c["path"] else None) or \
+                   (by_gh.get(c["github"].lower()) if c["github"] else None)
+            e = entries.get(slug) if slug else None
+            if not e or slug in queued or e["fm"].get("locked") or e["fm"].get("hidden") \
+                    or e["fm"].get("needs_summary") or e["has_writeup"]:
+                continue
+            if args.only and not any(args.only.lower() in s.lower()
+                                     for s in (slug, c["rel"], str(c.get("path") or ""))):
+                continue
+            old.append((-int(e["fm"].get("showcase_score") or 0), slug, c, e))
+        old.sort(key=lambda t: t[:2])
+        for _, slug, c, e in old[:limit]:
+            jobs.append((c, e, slug, e["fm"].get("fingerprint") or fingerprint(c, cfg["ignore"])))
+        if old:
+            log(f"backfill: {min(limit, len(old))} of {len(old)} entries without a write-up")
     stats = Counter()
     if args.dry_run:
         for c, entry, slug, _ in jobs:
@@ -914,6 +977,9 @@ def main():
     s.add_argument("--no-ai", action="store_true", help="collect facts only, leave summaries pending")
     s.add_argument("--force", action="store_true", help="re-process even if unchanged")
     s.add_argument("--only", help="only projects whose slug/path contains this text")
+    s.add_argument("--backfill", type=int, metavar="N",
+                   help="re-summarize up to N unchanged entries that lack a write-up "
+                        "(default: summarizer.backfill_per_run in sources.json, 5; 0 = off)")
     s.add_argument("--no-push", action="store_true")
     s.add_argument("--dry-run", action="store_true", help="list what would change")
     s.set_defaults(fn=cmd_sync)

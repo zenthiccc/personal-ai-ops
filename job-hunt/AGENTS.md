@@ -10,6 +10,9 @@ AI chat can pick the best-fitting projects for a job and write the application.
 - `projects/<slug>.md`: full entry per project. The block between `<!-- generated:start -->` and
   `<!-- generated:end -->` is rewritten by `scripts/sync.py`. `## My notes` is hand-written and
   is the most trustworthy part.
+  `## Write-up` (how it works, the hard parts, what it shows) and `## Tech stack` (what each
+  technology is used for) are the richest material for a letter. Older entries may not have
+  them yet; the sync adds them a few per run.
 - `applications/`: job applications. `applications/README.md` is the index of all of them.
 - `sources.json`: folders and GitHub accounts that are scanned daily.
 
@@ -55,7 +58,9 @@ pay and hours, anything about the company's product, and anything applicants mus
 roles and domain. Prefer a higher showcase score and more recent work when fit is similar. If
 the index lists `needs_summary` entries, see "Pending summaries" first.
 
-**Step 5. Read the full `projects/<slug>.md`** of each shortlisted project.
+**Step 5. Read the full `projects/<slug>.md`** of each shortlisted project. Take the
+concrete details for the letter (what a technology did, how a hard part was solved) from
+`## Write-up` and `## Tech stack` when the entry has them.
 
 **Step 6. Choose the 2 or 3 best.** One strong, directly relevant project beats three loosely
 related ones.

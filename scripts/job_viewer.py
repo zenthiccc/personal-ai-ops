@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tiny read-only web viewer for scheduled-job outputs, reachable only over Tailscale.
+"""Tiny web viewer for scheduled-job outputs, reachable only over Tailscale. Read-only, except "Run now".
 
 Tapping a phone notification (sent by run_job.py through ntfy) opens a page here.
 - Binds to the Mac's Tailscale IP (not Wi-Fi/LAN) and 127.0.0.1 (for `tailscale serve`), so only tailnet
@@ -12,6 +12,7 @@ Pages:  /<token>/              all jobs, last run time and result
         /<token>/<slug>        that job's output (Markdown rendered as HTML; an .html output served as is)
         /<token>/<slug>/log    last 300 lines of that job's log
         /<token>/<slug>/file?p=rel   a text file the output links to (only inside the output's folder)
+        POST /<token>/<slug>/run     "Run now": starts that job's launchd job (only jobs in RUNNABLE)
         /<token>/map           the system map (notes/system-map.html, served as is)
         /<token>/manifest.webmanifest, /sw.js, /icon-{180,192,512}.png   the "Mac Ops" Home Screen app
 Every page shows the file's path (~/…) so the folder layout is visible from the phone.
@@ -32,6 +33,7 @@ import datetime
 import errno
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,6 +49,13 @@ APP_DIR = Path.home() / "Library" / "Application Support" / "job-notify"
 CONFIG = APP_DIR / "config.json"
 STATE = APP_DIR / "state"
 TAILSCALE = "/usr/local/bin/tailscale"
+# Jobs with a "Run now" button: slug -> (launchd label, what to say before starting). The button starts the
+# launchd job itself, so a manual run has the same environment, log and notifications as a scheduled one.
+RUNNABLE = {
+    "job-scout": ("com.example.job-scout",
+                  "Takes about 10 minutes and uses Claude quota. The daily draft cap still applies, "
+                  "and the digest is replaced by this run's."),
+}
 SYSTEM_MAP = Path(__file__).resolve().parent.parent / "notes" / "system-map.html"
 
 CSS = """:root{--bg:#f2f2f7;--card:#fff;--line:rgba(0,0,0,.08);--fg:#1d1d1f;--sub:#6e6e73;--blue:#0a7aff;
@@ -87,6 +96,15 @@ table.stack td{border:0;padding:3px 0;display:grid;grid-template-columns:76px 1f
 table.stack td:before{content:attr(data-label);color:var(--sub);font-size:11px;font-weight:600;padding-top:1px}
 table.stack td:first-child{font-weight:700;grid-template-columns:1fr}table.stack td:first-child:before{display:none}}
 .lp{display:block;font:10.5px ui-monospace,Menlo,monospace;color:var(--sub)}
+.pill.run{color:var(--blue);background:color-mix(in srgb,var(--blue) 14%,transparent)}
+.runbox{margin:10px 0 0}.runbox summary,.runbox button{display:inline-block;list-style:none;cursor:pointer;
+font-family:inherit;font-size:14px;font-weight:600;line-height:1.2;border:0;border-radius:99px;padding:10px 18px;-webkit-tap-highlight-color:transparent}
+.runbox summary::-webkit-details-marker{display:none}
+.runbox summary{color:var(--blue);background:color-mix(in srgb,var(--blue) 14%,transparent)}
+.runbox[open] summary{color:var(--sub);background:var(--code)}.runbox[open] summary span{display:none}
+.runbox[open] summary:after{content:"Cancel"}
+.runbox p{font-size:13px;color:var(--sub);margin:10px 2px}.runbox button{color:#fff;background:#0a7aff}
+#jv-offline~.runbox,#jv-offline~* .runbox{display:none}
 .ok{color:var(--good)}.bad{color:var(--bad)}"""
 
 PATH_BAR = ('<div style="font:11px/1.4 ui-monospace,Menlo,monospace;color:#8e8e93;text-align:center;'
@@ -281,6 +299,48 @@ def result(j):
     return ("", "not run yet") if rc is None else ("ok", "OK") if rc == 0 else ("bad", f"FAILED (exit {rc})")
 
 
+def running(slug):
+    """How long a RUNNABLE job has been running ("04:12"), or "" if it isn't."""
+    if slug not in RUNNABLE:
+        return ""
+    try:
+        r = subprocess.run(["/bin/launchctl", "print", f"gui/{os.getuid()}/{RUNNABLE[slug][0]}"],
+                           capture_output=True, text=True, timeout=3)
+        m = re.search(r"^\tpid = (\d+)", r.stdout, re.M)
+        if not m:
+            return ""
+        t = subprocess.run(["/bin/ps", "-o", "etime=", "-p", m.group(1)], capture_output=True, text=True, timeout=3)
+        return t.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def start(slug):
+    """Start the job's launchd job. Returns an error text, or "" if it started (or was already running)."""
+    if running(slug):
+        return ""
+    try:
+        r = subprocess.run(["/bin/launchctl", "kickstart", f"gui/{os.getuid()}/{RUNNABLE[slug][0]}"],
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    return "" if r.returncode == 0 else (r.stderr or r.stdout).strip() or f"launchctl exit {r.returncode}"
+
+
+def pill(slug, j, up):
+    return (f"<span class='pill run'>Running · {html.escape(up)}</span>" if up else
+            f"<span class='pill {result(j)[0]}'>{result(j)[1]}</span>")
+
+
+def run_box(base, slug, up):
+    """The Run now button. First tap opens the note and Start, so a stray tap doesn't start a run."""
+    if slug not in RUNNABLE or up:
+        return ""
+    return (f"<details class=runbox><summary><span>Run now</span></summary><p>{html.escape(RUNNABLE[slug][1])}</p>"
+            f"<form method=post action='{base}/{slug}/run' onsubmit=\"this.querySelector('button').disabled=true\">"
+            "<button>Start</button></form></details>")
+
+
 def jobs():
     res = {}
     for f in sorted(STATE.glob("*.json")):
@@ -338,6 +398,22 @@ class Handler(BaseHTTPRequestHandler):
         page = page.replace("</body>", tail + "</body>", 1) if "</body>" in page else page + tail
         self.raw(200, page.encode())
 
+    def do_POST(self):
+        self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096))
+        parts = [p for p in urllib.parse.urlsplit(self.path).path.split("/") if p]
+        if len(parts) != 3 or parts[0] != self.token or parts[2] != "run" or parts[1] not in RUNNABLE:
+            return self.send(404, "<p>Not found.</p>", "Not found")
+        base, slug = f"/{self.token}", parts[1]
+        err = start(slug)
+        say(f"run now: {slug}: {err or 'started (or already running)'}")
+        if err:
+            return self.send(500, f"<p>Could not start it: {html.escape(err)}</p>", "Not started",
+                             top=top_chrome(base, title="Not started", back=(f"{base}/", "Jobs")))
+        self.send_response(303)  # back to the job list, which shows it running; a reload can't start it again
+        self.send_header("Location", f"{base}/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         parts = [p for p in url.path.split("/") if p]
@@ -356,18 +432,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.as_is(SYSTEM_MAP, top_chrome(base, spacer=False, inside=False), tab_bar(base, "map"))
         js = jobs()
         if len(parts) == 1:
+            up = {slug: running(slug) for slug in js}
             cards = "".join(
                 f"<div class=job><div class=t><a href='{base}/{slug}'>{html.escape(j['name'])}</a>"
-                f"<span class='pill {result(j)[0]}'>{result(j)[1]}</span></div>"
+                f"{pill(slug, j, up[slug])}</div>"
                 f"<div class=m>{html.escape(re.sub(r'^done: ', '', j.get('message', '')))}</div>"
                 f"<div class=w>Last run {html.escape(j.get('finished') or '-')}</div>"
                 f"{path_bar(j.get('open') or '-') if j.get('open') else ''}"
-                f"<div class=links><a href='{base}/{slug}'>Output</a><a href='{base}/{slug}/log'>Log</a></div></div>"
+                f"<div class=links><a href='{base}/{slug}'>Output</a><a href='{base}/{slug}/log'>Log</a></div>"
+                f"{run_box(base, slug, up[slug])}</div>"
                 for slug, j in js.items())
             urls = [f"{base}/", f"{base}/map"] + [u for slug in js for u in (f"{base}/{slug}", f"{base}/{slug}/log")]
             refresh = ("<script>if(!document.getElementById('jv-offline')&&navigator.serviceWorker)"
                        "navigator.serviceWorker.ready.then(function(r){r.active&&r.active.postMessage("
                        f"{{type:'refresh',urls:{json.dumps(urls)}}})}})</script>")
+            if any(up.values()):  # keep the running time and result current
+                refresh += "<script>setTimeout(function(){location.reload()},20000)</script>"
             return self.send(200, f"<h1 class=big>Jobs</h1><p class=status>{len(js)} scheduled jobs · tap one for its output</p>"
                                   f"<div style='height:8px'></div>{cards}{refresh}", APP_NAME,
                              bottom=tab_bar(base, "jobs"))
@@ -377,8 +457,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, "<p>No such job.</p>", "Not found", top=top_chrome(base, title="Not found", back=jobs_back))
         j = js[slug]
         name = j["name"]
-        status = (f"<div class=status><span class='pill {result(j)[0]}'>{result(j)[1]}</span>"
-                  f"<span>Last run {html.escape(j.get('finished') or '-')}</span></div>")
+        up = running(slug)
+        status = (f"<div class=status>{pill(slug, j, up)}"
+                  f"<span>Last run {html.escape(j.get('finished') or '-')}</span></div>{run_box(base, slug, up)}")
         if len(parts) > 2 and parts[2] == "log":
             p = Path(j.get("log") or "")
             try:
