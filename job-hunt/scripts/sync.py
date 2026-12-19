@@ -664,6 +664,29 @@ def apply_summary(fm, summary):
     fm["needs_summary"] = False
 
 
+def restore(entry, c):
+    """Un-archive an unchanged entry whose source is back, without re-summarizing.
+
+    Its fingerprint still matches, so process() would not run; refresh only what can
+    differ: the archived flag, the source path (it may have come back elsewhere) and
+    last_synced. A locked entry gets only the flag back.
+    """
+    fm, text = dict(entry["fm"]), entry["file"].read_text()
+    end = text.find("\n---", 4)
+    if not text.startswith("---\n") or end == -1:
+        return
+    fm["archived"] = False
+    if not fm.get("locked"):
+        sources = dict(fm.get("sources") or {})
+        if c["path"]:
+            sources["local"] = tilde(c["path"])
+        if c["github"]:
+            sources["github"] = c["github"]
+        fm["sources"] = sources
+        fm["last_synced"] = datetime.date.today().isoformat()
+    entry["file"].write_text(dump_frontmatter(fm)[:-1] + text[end + 4:])
+
+
 def process(cfg, c, entry, slug, fp, me, use_ai):
     """Build (slug, text, state) for a new or changed project."""
     workdir = c["path"]
@@ -806,7 +829,7 @@ def cmd_sync(args):
     cands, github_ok = discover(cfg)
     me = my_identity()
     use_ai = not args.no_ai
-    jobs, seen, taken = [], set(), set(entries)
+    jobs, seen, taken, returned = [], set(), set(entries), []
     for c in cands:
         slug = (by_local.get(tilde(c["path"])) if c["path"] else None) or \
                (by_gh.get(c["github"].lower()) if c["github"] else None)
@@ -822,12 +845,16 @@ def cmd_sync(args):
                                  for s in (slug, c["rel"], str(c.get("path") or ""))):
             continue
         if entry and entry["fm"].get("locked"):
+            if entry["fm"].get("archived"):
+                returned.append((c, entry, slug))  # sync archived it, so sync may restore it
             continue
         fp = fingerprint(c, cfg["ignore"])
         changed = not entry or entry["fm"].get("fingerprint") != fp or args.force
         retry = bool(entry and entry["fm"].get("needs_summary") and use_ai)
         if changed or retry:
-            jobs.append((c, entry, slug, fp))
+            jobs.append((c, entry, slug, fp))  # process() also clears archived
+        elif entry["fm"].get("archived"):
+            returned.append((c, entry, slug))
     log(f"{len(cands)} projects found, {len(jobs)} new or changed")
     # Backfill: re-summarize unchanged entries written before the write-up and tech-stack
     # sections existed, a few per run, strongest projects first.
@@ -856,7 +883,14 @@ def cmd_sync(args):
     if args.dry_run:
         for c, entry, slug, _ in jobs:
             print(("new     " if not entry else "changed ") + slug)
+        for _, _, slug in returned:
+            print("restore " + slug)
         return 0
+    for c, entry, slug in returned:
+        restore(entry, c)
+        stats["restored"] += 1
+        log(f"  restored (source found again): {slug}")
+        CHANGED.append(f"restored: {slug}")
     workers = max(1, int(cfg["summarizer"].get("parallel", 3))) if use_ai else 4
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
         futs = {pool.submit(process, cfg, c, entry, slug, fp, me, use_ai): (slug, entry)

@@ -13,7 +13,7 @@
       ],
       "exclude": [
         ".agents/skills/work-privacy-check", ".agents/skills/apply", ".agents/skills/send-applications",
-        ".agents/skills/employer-reply", ".agents/skills/add-project-source", ".agents/skills/sync-projects",
+        ".agents/skills/employer-reply", ".agents/skills/add-project-source", ".agents/skills/sync-projects", ".agents/skills/interview-prep",
         "scripts/profile_schema.py"
       ]
     },

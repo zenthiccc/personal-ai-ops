@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """Hooks that keep the assistant workspace synced via the sync-workspace skill.
-Supports Claude Code (.claude/settings.json) and Antigravity CLI `agy` (.agents/hooks.json).
+Supports Claude Code (.claude/settings.json), Codex (.codex/hooks.json) and Antigravity CLI `agy` (.agents/hooks.json).
 
 Usage (reads the hook's JSON payload on stdin):
-  sync_guard.py stop               Claude Code Stop: after STOP_EVERY unsynced prompts, block the
-                                   stop once and ask Claude to run sync-workspace in-session.
+  sync_guard.py stop               Claude Code and Codex Stop: after STOP_EVERY unsynced prompts, block the
+                                   stop once and ask the agent to run sync-workspace in-session.
   sync_guard.py session-end        Claude Code SessionEnd: if prompts are still unsynced, spawn a
                                    detached headless `claude -p` that syncs the transcript.
   sync_guard.py agy-stop           agy Stop: same nudge as `stop`; also registers the conversation.
   sync_guard.py agy-session-start  agy SessionStart (agy has no session-end event): headless-sync
                                    any earlier registered agy conversation left with unsynced prompts.
 
-"Synced" = the transcript shows a tool call mentioning sync-workspace (skill call or SKILL.md read).
+Claude and agy signal a sync through a skill call or SKILL.md read. Codex uses
+the write confirmation from scripts/assistant.py log --synced (Codex and Claude Code).
 State and headless logs live in ~/.claude/assistant-sync/ (outside the workspace).
 Set ASSISTANT_SYNC_HEADLESS=1 to disable (the headless run sets it to avoid recursion).
 """
@@ -36,7 +37,7 @@ NUDGE = (
 )
 
 
-# ---------- transcript parsing (Claude Code + agy formats) ----------
+# ---------- transcript parsing (Claude Code, Codex and agy formats) ----------
 
 def _claude_prompt(entry):
     if entry.get("isMeta"):
@@ -72,6 +73,43 @@ def _edit_target(name, args):
     return name
 
 
+def _is_synced_log(command):
+    if isinstance(command, list):
+        command = " ".join(command)
+    return isinstance(command, str) and "assistant.py" in command and "--synced" in command
+
+
+def _sync_confirmed(output):
+    """The CLI's own confirmation line. A later command can change the shell exit code."""
+    return re.search(r"^Logged to notes/daily/\d{4}-\d{2}-\d{2}\.md \[sync-workspace\]\r?$",
+                     output or "", re.MULTILINE) is not None
+
+
+def _codex_sync_saved(item):
+    return _is_synced_log(item.get("command") or []) and _sync_confirmed(item.get("aggregated_output"))
+
+
+def _tool_result_text(block):
+    content = block.get("content")
+    if isinstance(content, list):
+        return "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
+    return content if isinstance(content, str) else ""
+
+
+def _records(transcript_path):
+    try:
+        with open(transcript_path, encoding="utf-8") as lines:
+            for line in lines:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue  # the writer may still be appending the last line
+                if isinstance(record, dict):
+                    yield record
+    except (OSError, TypeError):
+        return
+
+
 def parse(transcript_path):
     """Return (events, prompt_count, prompts_since_sync, sync_event_index)."""
     events, prompts, since_sync, sync_idx = [], 0, 0, -1
@@ -82,28 +120,53 @@ def parse(transcript_path):
         since_sync += 1
         events.append(("USER", text))
 
-    def add_tool(name, args):
+    def add_sync():
         nonlocal since_sync, sync_idx
+        since_sync = 0
+        sync_idx = len(events)
+        events.append(("SYNC", "sync-workspace ran here"))
+
+    def add_tool(name, args):
         if _is_sync_call(name, args):
-            since_sync = 0
-            sync_idx = len(events)
-            events.append(("SYNC", "sync-workspace ran here"))
+            add_sync()
         else:
             target = _edit_target(name, args)
             if target:
                 events.append(("TOOL", target))
 
-    try:
-        lines = open(transcript_path, encoding="utf-8")
-    except (OSError, TypeError):
-        return events, 0, 0, -1
-    for line in lines:
-        try:
-            e = json.loads(line)
-        except ValueError:
-            continue
+    # Some rollouts mirror the same prompt as both a legacy and a completed
+    # event. Pair those within a turn, but count repeated requests separately.
+    unmatched = {}
+    pending_logs = set()  # Claude Code tool_use ids of `assistant.py log --synced` calls
+    for e in _records(transcript_path):
         t = e.get("type")
-        if t == "user":  # Claude Code
+        if t == "event_msg":  # Codex. response_item messages can also be injected context.
+            payload = e.get("payload") or {}
+            kind = payload.get("type")
+            item = (payload.get("item") or {}) if kind == "item_completed" else payload
+            if kind == "task_started":
+                unmatched.clear()
+            elif item.get("type") in ("UserMessage", "user_message"):
+                if kind == "user_message":
+                    text = payload.get("message") or ""
+                else:
+                    text = "\n".join(c.get("text", "") for c in item.get("content") or []
+                                     if isinstance(c, dict) and c.get("type") == "text")
+                other = "item_completed" if kind == "user_message" else "user_message"
+                if unmatched.get((other, text), 0):
+                    unmatched[other, text] -= 1
+                else:
+                    unmatched[kind, text] = unmatched.get((kind, text), 0) + 1
+                    add_prompt(text)
+            elif item.get("type") in ("CommandExecution", "exec_command_end"):
+                if _codex_sync_saved(item):
+                    add_sync()
+        elif t == "user":  # Claude Code
+            for b in (e.get("message") or {}).get("content") or []:
+                if (isinstance(b, dict) and b.get("type") == "tool_result"
+                        and b.get("tool_use_id") in pending_logs and _sync_confirmed(_tool_result_text(b))):
+                    pending_logs.discard(b["tool_use_id"])
+                    add_sync()
             text = _claude_prompt(e)
             if text is not None:
                 add_prompt(text)
@@ -114,7 +177,10 @@ def parse(transcript_path):
                 if b.get("type") == "text" and b.get("text", "").strip():
                     events.append(("ASSISTANT", b["text"]))
                 elif b.get("type") == "tool_use":
-                    add_tool(b.get("name"), b.get("input") or {})
+                    args = b.get("input") or {}
+                    if b.get("name") == "Bash" and _is_synced_log(args.get("command")):
+                        pending_logs.add(b.get("id"))
+                    add_tool(b.get("name"), args)
         elif t == "USER_INPUT" and e.get("source", "").startswith("USER"):  # agy
             text = re.sub(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", "",
                           str(e.get("content", "")), flags=re.S)

@@ -22,7 +22,10 @@ folder layout, by `scripts/applications.py`:
 | Mark one as sent | `python3 scripts/applications.py sent <part of the folder name> [--date YYYY-MM-DD]` |
 | Rebuild the index after editing a header | `python3 scripts/applications.py index` |
 | Start one by hand | `python3 scripts/applications.py new --company ... --role ... --match strong --posting <link>` |
+| Exact subject, length and hash to paste | `python3 scripts/applications.py payload <part of the folder name>` |
+| List (or archive) drafts not worth sending | `python3 scripts/applications.py prune [--apply]` |
 | Send picked drafts through Chrome | `/send-applications` in Claude Code |
+| Prepare for an interview or assessment | `/interview-prep` in Claude Code |
 
 The check catches what a weaker model tends to get wrong: invented percentages and links, links
 to confidential or private repos, Markdown or em dashes in the letter, contact details outside

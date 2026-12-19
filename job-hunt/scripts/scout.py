@@ -547,23 +547,16 @@ def render_digest(run):
     out.append(f"## Closed and archived ({len(d['closed'])})\n")
     out += [f"- {A.title(fm)}: `archive/{f.name}`" for f, fm in d["closed"]] or ["None."]
     out.append("")
-    out += A.render_best([(f,) + A.read_app(f) for f in A.all_apps()])
-    needs = []
+    apps = [(f,) + A.read_app(f) for f in A.all_apps()]
+    out += A.render_best(apps)
+    run_lines = []
     for folder, fm, errs in d["drafts"]:
         if errs:
-            needs.append(f"- {A.title(fm)}: the check still fails. Run `python3 scripts/applications.py check "
-                         f"{folder.name}` and fix it in a chat.")
-    for f in A.all_apps():
-        fm, _ = A.read_app(f)
-        if fm.get("status") == "sent":
-            continue
-        blanks = (f / "letter.md").read_text().count("[FILL")
-        if fm.get("todo") or blanks:
-            needs.append(f"- {A.title(fm)}: {A.cell(fm.get('todo')) or f'{blanks} blank(s) to fill'}")
+            run_lines.append(f"- {A.title(fm)}: the check still fails. Run `python3 scripts/applications.py "
+                             f"check {folder.name}` and fix it in a chat.")
     for f, fm in d["unknown"]:
-        needs.append(f"- {A.title(fm)}: could not tell if the posting is still open. Check it before sending.")
-    out.append(f"## Needs you ({len(needs)})\n")
-    out += needs or ["Nothing."]
+        run_lines.append(f"- {A.title(fm)}: could not tell if the posting is still open. Check it before sending.")
+    out += A.render_needs(apps, run_lines)
     if d["errors"]:
         out += ["", "## Problems in this run\n"] + [f"- {e}" for e in d["errors"]]
     return "\n".join(out) + "\n"

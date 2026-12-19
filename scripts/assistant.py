@@ -82,7 +82,9 @@ def cmd_log(args: argparse.Namespace) -> None:
         daily_file.write_text(f"# Daily Note — {today_str()}\n\n", encoding="utf-8")
     with daily_file.open("a", encoding="utf-8") as f:
         f.write(f"- **{now_time}** — {args.entry}\n")
-    print(f"Logged to {daily_file.relative_to(ROOT)}")
+    # Emit the confirmation only after the append and close both succeeded.
+    suffix = " [sync-workspace]" if args.synced else ""
+    print(f"Logged to {daily_file.relative_to(ROOT)}{suffix}")
 
 
 def cmd_search(args: argparse.Namespace) -> None:
@@ -116,6 +118,8 @@ def main() -> None:
     p_done.set_defaults(func=cmd_done_task)
 
     p_log = sub.add_parser("log", help="Append a timestamped entry to today's daily note")
+    p_log.add_argument("--synced", action="store_true",
+                       help="Mark this entry as the final step of a verified workspace sync")
     p_log.add_argument("entry", help="Log text")
     p_log.set_defaults(func=cmd_log)
 

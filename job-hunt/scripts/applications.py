@@ -7,6 +7,9 @@
   applications.py check [FOLDER ...]     validate applications (all of them when no folder is given)
   applications.py index                  rebuild applications/README.md and put folders in the right place
   applications.py sent FOLDER [--date YYYY-MM-DD] [--reply TEXT]
+  applications.py payload FOLDER         subject, letter length and SHA-256 for the send-time match check
+  applications.py prune [--apply]        list (or, with --apply, archive) drafts below the pay floor,
+                                         poor matches, stale drafts and older duplicates
 
 FOLDER is a path, a folder name, or any part of a folder name that matches exactly one application.
 Standard library only.
@@ -26,6 +29,10 @@ ROOT = sync.ROOT
 APPS = ROOT / "applications"
 TO_SEND = APPS / "to-send"
 SENT = APPS / "sent"
+ARCHIVE = APPS / "archive"
+DIGEST = APPS / "DIGEST.md"
+STALE_DAYS = 21
+TODO_CHARS = 170
 TIERS = [("strong", "1-strong", "Strong"), ("medium", "2-medium", "Medium"), ("poor", "3-poor", "Poor")]
 TIER_DIR = {t: d for t, d, _ in TIERS}
 TIER_LABEL = {t: l for t, _, l in TIERS}
@@ -397,6 +404,111 @@ def priority(folder, fm):
     return score, notes
 
 
+def floor():
+    """The lowest pay the user accepts, in USD an hour (scout.json pay_baseline_usd_hr)."""
+    return float(scout_config().get("pay_baseline_usd_hr", 10))
+
+
+def below_floor(fm):
+    pay = usd_hr(fm)
+    return pay is not None and pay < floor()
+
+
+def age_days(folder):
+    try:
+        return (datetime.date.today() - datetime.date.fromisoformat(folder.name[:10])).days
+    except ValueError:
+        return 0
+
+
+def dup_key(fm):
+    return (re.sub(r"\W+", " ", str(fm.get("company") or "")).strip().lower(),
+            re.sub(r"\W+", " ", str(fm.get("role") or "")).strip().lower())
+
+
+def triage_unsent(apps=None):
+    """Split unsent applications into (keep, hidden). hidden maps a reason to [(folder, fm)].
+
+    Hidden: pay known to be under the floor, poor matches, drafts older than STALE_DAYS, and older
+    drafts of the same company and role (the newest one is kept).
+    """
+    apps = apps if apps is not None else [(f,) + read_app(f) for f in all_apps()]
+    unsent = sorted([(f, fm) for f, fm, _ in apps if fm.get("status") != "sent"],
+                    key=lambda x: x[0].name, reverse=True)
+    reasons = {"below your pay floor": [], "poor match": [], f"older than {STALE_DAYS} days": [],
+               "older duplicate": []}
+    keep, seen = [], set()
+    for f, fm in unsent:
+        key = dup_key(fm)
+        if key in seen:
+            reasons["older duplicate"].append((f, fm))
+            continue
+        seen.add(key)
+        if below_floor(fm):
+            reasons["below your pay floor"].append((f, fm))
+        elif fm.get("match") == "poor":
+            reasons["poor match"].append((f, fm))
+        elif age_days(f) > STALE_DAYS:
+            reasons[f"older than {STALE_DAYS} days"].append((f, fm))
+        else:
+            keep.append((f, fm))
+    return keep, reasons
+
+
+def short(text, limit=TODO_CHARS):
+    text = cell(text)
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "…"
+
+
+def render_needs(apps=None, run_lines=None):
+    """The 'Needs you' section: what the user must do before a worthwhile draft can go out."""
+    keep, hidden = triage_unsent(apps)
+    ranked = {f: score for score, _, f, _ in best_to_send_all(apps)}
+    rows = []
+    for f, fm in keep:
+        blanks = (f / "letter.md").read_text().count("[FILL") if (f / "letter.md").exists() else 0
+        todo = str(fm.get("todo") or "").strip()
+        if not todo and not blanks:
+            continue
+        todo = todo or f"{blanks} blank(s) to fill"
+        base = f.resolve().relative_to(APPS).as_posix()
+        rows.append((ranked.get(f, 0),
+                     f"- **{title(fm)}** ({age_days(f)}d old): {short(todo)} [notes]({base}/projects.md)"))
+    rows.sort(key=lambda r: -r[0])
+    out = [f"## Needs you ({len(rows)})\n"]
+    if run_lines:
+        out += ["### From this run\n"] + run_lines + [""]
+    out += [line for _, line in rows] or ["Nothing."]
+    counts = [f"{len(v)} {k}" for k, v in hidden.items() if v]
+    if counts:
+        out += ["", f"Not shown: {', '.join(counts)}. `python3 scripts/applications.py prune` lists them; "
+                "add `--apply` to move them to `archive/`."]
+    return out + [""]
+
+
+def refresh_digest():
+    """Re-render the Best-to-send and Needs-you parts of DIGEST.md so they stay current between runs."""
+    if not DIGEST.exists():
+        return
+    text = DIGEST.read_text()
+    start = text.find("## Best to send next")
+    if start < 0:
+        return
+    m = re.search(r"^## Problems in this run", text[start:], re.M)
+    tail = text[start + m.start():] if m else ""
+    run = re.search(r"^### From this run\n\n(.*?)\n\n", text[start:], re.M | re.S)
+    run_lines = run.group(1).splitlines() if run else []
+    open_titles = {title(fm) for f, fm, _ in [(f,) + read_app(f) for f in all_apps()]
+                   if fm.get("status") != "sent"}
+    run_lines = [l for l in run_lines if any(f"- {t}:" in l or f"**{t}**" in l for t in open_titles)]
+    apps = [(f,) + read_app(f) for f in all_apps()]
+    body = "\n".join(render_best(apps) + render_needs(apps, run_lines))
+    DIGEST.write_text(text[:start] + body + ("\n" + tail if tail else ""))
+
+
 def cost_text():
     cfg = scout_config()
     pts = int(cfg.get("points_per_application", 10))
@@ -407,9 +519,10 @@ def cost_text():
 def best_to_send(apps=None):
     """The top to-send applications by priority, best first: [(score, notes, folder, fm)]."""
     apps = apps if apps is not None else [(f,) + read_app(f) for f in all_apps()]
+    keep = {f for f, _ in triage_unsent(apps)[0]}
     ranked = []
     for f, fm, _ in apps:
-        if fm.get("status") != "sent" and fm.get("match") in TIER_DIR:
+        if f in keep and fm.get("match") in TIER_DIR:
             score, notes = priority(f, fm)
             ranked.append((score, notes, f, fm))
     ranked.sort(key=lambda x: x[2].name, reverse=True)  # newest first among equal scores
@@ -417,11 +530,20 @@ def best_to_send(apps=None):
     return ranked[:TOP_N]
 
 
+def best_to_send_all(apps=None):
+    """Every unsent application with its priority (no floor filter, no cut)."""
+    apps = apps if apps is not None else [(f,) + read_app(f) for f in all_apps()]
+    return [priority(f, fm) + (f, fm) for f, fm, _ in apps
+            if fm.get("status") != "sent" and fm.get("match") in TIER_DIR]
+
+
 def render_best(apps):
     top = best_to_send(apps)
     out = [f"## Best to send next ({len(top)})\n",
-           "Ranked by match level, then penalties for on-site work, the employer's own form, pay below the "
-           "baseline and open blanks, and a bonus for part-time. Cost is per application.\n",
+           f"Ranked by match level, then penalties for on-site work, the employer's own form and open blanks, "
+           f"and a bonus for part-time. Drafts under your ${floor():g}/hr minimum, poor matches, drafts older than "
+           f"{STALE_DAYS} days and older duplicates are left out (see Needs you). "
+           "Cost is per application.\n",
            "| # | Role | Match | Pay (from posting) | Notes | Cost | Open |",
            "|---|------|-------|--------------------|-------|------|------|"]
     for i, (score, notes, f, fm) in enumerate(top, 1):
@@ -485,6 +607,7 @@ def cmd_index(args):
         fm, _ = read_app(folder)
         place(folder, fm)
     (APPS / "README.md").write_text(render_index())
+    refresh_digest()
     print(f"wrote {rel(APPS / 'README.md')} ({len(all_apps())} applications)")
     return 0
 
@@ -545,7 +668,58 @@ def cmd_sent(args):
     write_header(folder, fm, body)
     place(folder, fm)
     (APPS / "README.md").write_text(render_index())
+    refresh_digest()
     print(f"marked sent on {fm['sent_on']}: {folder.name}")
+    return 0
+
+
+def message_text(folder):
+    """The exact text that goes in the jobboard.example Message box: the whole letter.md, trailing newlines cut."""
+    return (folder / "letter.md").read_text().rstrip("\n")
+
+
+def cmd_payload(args):
+    import hashlib
+    folder = find_app(args.folder)
+    fm, _ = read_app(folder)
+    msg = message_text(folder)
+    print(json.dumps({"folder": folder.name, "posting": fm.get("posting"), "apply_via": fm.get("apply_via"),
+                      "subject": fm.get("subject"), "message_chars": len(msg),
+                      "message_sha256": hashlib.sha256(msg.encode()).hexdigest(),
+                      "blanks": msg.count("[FILL")}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_prune(args):
+    _, hidden = triage_unsent()
+    total = sum(len(v) for v in hidden.values())
+    if not total:
+        print("nothing to prune")
+        return 0
+    for reason, items in hidden.items():
+        if not items:
+            continue
+        print(f"{reason} ({len(items)}):")
+        for f, fm in items:
+            pay = usd_hr(fm)
+            print(f"  {f.name}  [{fm.get('match')}, {'$%g/hr' % pay if pay is not None else 'pay ?'}, "
+                  f"{age_days(f)}d old]")
+    if not args.apply:
+        print(f"\n{total} draft(s). Dry run: add --apply to move them to applications/archive/.")
+        return 0
+    ARCHIVE.mkdir(exist_ok=True)
+    moved = 0
+    for items in hidden.values():
+        for f, _ in items:
+            target = ARCHIVE / f.name
+            if target.exists():
+                print(f"skip {f.name}: archive/{f.name} exists")
+                continue
+            shutil.move(str(f), str(target))
+            moved += 1
+    (APPS / "README.md").write_text(render_index())
+    refresh_digest()
+    print(f"archived {moved} draft(s)")
     return 0
 
 
@@ -575,6 +749,12 @@ def main():
     s.add_argument("--date", help="YYYY-MM-DD, default today")
     s.add_argument("--reply", default="")
     s.set_defaults(fn=cmd_sent)
+    pl = sub.add_parser("payload", help="subject, length and SHA-256 of the message to paste")
+    pl.add_argument("folder")
+    pl.set_defaults(fn=cmd_payload)
+    pr = sub.add_parser("prune", help="list or archive drafts not worth sending")
+    pr.add_argument("--apply", action="store_true", help="move them to applications/archive/")
+    pr.set_defaults(fn=cmd_prune)
     args = ap.parse_args()
     return args.fn(args)
 

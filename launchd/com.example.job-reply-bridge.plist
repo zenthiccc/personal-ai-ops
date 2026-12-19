@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Comment</key>
+	<string>Job Reply Tracker classify bridge: n8n (Docker) -> claude -p / agy -p on 127.0.0.1:8765 (/Users/you/Desktop/code_stuff/Job-Reply-Tracker/scripts/classify_bridge.py)</string>
+	<key>Label</key>
+	<string>com.example.job-reply-bridge</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Users/you/Library/Application Support/job-reply-tracker/bin/python3 - Job Reply Bridge</string>
+		<string>/Users/you/Desktop/code_stuff/Job-Reply-Tracker/scripts/classify_bridge.py</string>
+		<string>serve</string>
+	</array>
+	<key>WorkingDirectory</key>
+	<string>/Users/you/Desktop/code_stuff/Job-Reply-Tracker</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/you</string>
+		<key>PATH</key>
+		<string>/Users/you/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
+	<key>StandardOutPath</key>
+	<string>/Users/you/Library/Logs/job-reply-bridge.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/you/Library/Logs/job-reply-bridge.log</string>
+</dict>
+</plist>
